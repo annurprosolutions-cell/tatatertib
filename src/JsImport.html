@@ -64,7 +64,7 @@
           im.pemetaan = Object.assign({}, res.cadangan);
           im.alias = {}; im.cadangan = {}; im.laporan = null; im.segar = false;
           maklumFail.appendChild(App.banner('ok-b', fail.name + ': ' + res.jumlahBaris + ' baris data, ' + res.pengepala.length + ' lajur.'));
-          if (im.csv.indexOf('�') !== -1) {
+          if (im.csv.indexOf('\uFFFD') !== -1) {
             maklumFail.appendChild(App.banner('amaran-b', 'Fail mungkin bukan UTF-8 (ada aksara rosak). Simpan semula sebagai CSV UTF-8 jika nama kelihatan pelik.'));
           }
           lukisPeta();
@@ -197,7 +197,7 @@
       l.amaran.forEach(function (a) { s3.appendChild(App.banner('amaran-b', a)); });
       if (l.contohTarikh.length) {
         s3.appendChild(h('p', { class: 'caption' }, 'Contoh pertukaran format tarikh (semak orientasi hari/bulan): ' +
-          l.contohTarikh.map(function (x) { return x.asal + ' → ' + x.hasil; }).join(', ')));
+          l.contohTarikh.map(function (x) { return x.asal + ' \u2192 ' + x.hasil; }).join(', ')));
       }
       if (Object.keys(l.nilaiVarian).length) {
         s3.appendChild(h('h3', { style: 'margin-top:16px' }, 'Standardkan nilai'));

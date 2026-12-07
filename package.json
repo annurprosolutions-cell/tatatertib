@@ -4,7 +4,10 @@
   "private": true,
   "description": "Sistem Pengurusan Tatatertib Jabatan (Google Apps Script + Google Sheets)",
   "scripts": {
+    "bundle": "node tools/bundle.js",
+    "bundle:check": "node tools/bundle.js --check",
     "test": "node test/run.js",
-    "test:e2e": "node test/e2e.js"
+    "test:e2e": "node test/e2e.js",
+    "test:dist": "SRC_DIR=dist node test/run.js && SRC_DIR=dist node test/e2e.js"
   }
 }

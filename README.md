@@ -24,8 +24,10 @@ Ujian automatik memastikan tiada fungsi lain boleh dipanggil dari browser.
 ## Struktur repo
 
 ```
-src/                          SEMUA fail di sini masuk projek Apps Script (24 fail)
-test/                         ujian automatik. JANGAN masuk Apps Script
+dist/    7 fail siap untuk salin-tampal ke Apps Script (dijana, jangan edit terus)
+src/     sumber sebenar, 24 fail modular. Untuk clasp dan untuk mengubah kod
+tools/   bundle.js: menjana dist/ daripada src/
+test/    ujian automatik dan mock Apps Script. JANGAN masuk Apps Script
 package.json, README.md, .gitignore   JANGAN masuk Apps Script
 ```
 
@@ -33,16 +35,30 @@ package.json, README.md, .gitignore   JANGAN masuk Apps Script
 
 ### Fail mana yang masuk Apps Script
 
-Semua 24 fail dalam `src/`, dan hanya itu.
+Dua pilihan, hasilnya sama. Pilih satu sahaja.
 
-| Jenis dalam editor Apps Script | Nama fail (tanpa sambungan) | Bil. |
-|-------------------------------|-----------------------------|------|
-| Script (`.gs`) | `Api` `Auth` `AuditView` `Code` `Config` `Dashboard` `Import` `Opr` `Records` `Setup` `Util` | 11 |
-| HTML | `Index` `Styles` `Denied` `Message` `JsCore` `JsCari` `JsProfil` `JsBorang` `JsDashboard` `JsAudit` `JsImport` `JsOpr` | 12 |
-| Manifest | `appsscript.json` | 1 |
+| Sumber | Bil. fail | Bila guna |
+|--------|-----------|-----------|
+| `dist/` | **7** | Salin-tampal manual (tanpa pasang apa-apa) |
+| `src/` | 24 | clasp, atau bila mahu ubah kod |
+
+Fail dalam `dist/` (nama dalam editor Apps Script ialah nama fail tanpa sambungan):
+
+| Jenis dalam editor Apps Script | Nama | Isi |
+|--------------------------------|------|-----|
+| Script | `Code` | semua 11 fail `.gs` digabung |
+| HTML | `Index` | halaman utama |
+| HTML | `Styles` | CSS |
+| HTML | `Js` | semua 8 skrip paparan digabung |
+| HTML | `Denied` | skrin akses ditolak |
+| HTML | `Message` | skrin mesej sistem |
+| Manifest | `appsscript.json` | tetapan (V8, zon masa, skop, web app) |
 
 Nama mesti sama tepat dan huruf besar/kecil dikira (`Index`, bukan `index`), sebab kod memanggil fail HTML mengikut nama.
-Urutan fail tidak penting.
+Urutan fail tidak penting. Semua fail ASCII sahaja, jadi selamat disalin-tampal.
+
+`dist/` dijana oleh `node tools/bundle.js`. Jangan edit `dist/` terus: ubah `src/`, jana semula, dan commit kedua-duanya.
+Ujian automatik gagal jika `dist/` tidak selaras dengan `src/`.
 
 ### Langkah
 
@@ -53,7 +69,16 @@ Urutan fail tidak penting.
 4. **Manifest.** Dalam editor, Project Settings (ikon gear) > tanda **Show "appsscript.json" manifest file in editor**.
 5. **Masukkan fail.** Pilih satu cara:
 
-   **Cara A: clasp (lebih pantas, perlu Node.js).**
+   **Cara A: salin tampal (disyorkan, tanpa pasang apa-apa, 7 fail dalam `dist/`).**
+   1. Dalam editor sudah ada fail `Code.gs` lalai yang mengandungi `myFunction`. Buka, padam semua isinya, tampal isi `dist/Code.gs`. Jangan cipta fail `Code` kedua.
+   2. Untuk setiap fail HTML (`Index`, `Styles`, `Js`, `Denied`, `Message`): klik **+** di sebelah Files > **HTML**, taip nama (contoh `Index`),
+      padam kandungan lalai, tampal isi fail dalam `dist/`.
+   3. Buka `appsscript.json` dalam editor, padam semua isinya, tampal isi `dist/appsscript.json`.
+   4. Tekan Ctrl+S.
+
+   Dalam GitHub, buka setiap fail dalam `dist/` dan klik **Copy raw file**.
+
+   **Cara B: clasp (perlu Node.js, guna `src/`).**
    1. Hidupkan Apps Script API di https://script.google.com/home/usersettings.
    2. Dalam Project Settings, salin Script ID. Dalam folder repo ini:
       ```bash
@@ -63,15 +88,6 @@ Urutan fail tidak penting.
       clasp push
       ```
       Jika ditanya sama ada mahu menimpa manifest, jawab `y`.
-
-   **Cara B: salin tampal (tanpa pasang apa-apa, 24 fail).**
-   1. Dalam editor sudah ada fail `Code.gs` lalai yang mengandungi `myFunction`. Buka, padam semua isinya, tampal isi `src/Code.gs`.
-   2. Untuk setiap fail `.gs` lain: klik **+** di sebelah Files > **Script**, taip nama (contoh `Config`), tampal isi fail.
-   3. Untuk setiap fail `.html`: klik **+** > **HTML**, taip nama (contoh `Index`), padam kandungan lalai, tampal isi fail.
-   4. Buka `appsscript.json` dalam editor, padam semua isinya, tampal isi `src/appsscript.json`.
-   5. Tekan Ctrl+S.
-
-   Dalam GitHub, buka setiap fail dan klik **Copy raw file**.
 6. **Run `setupSystem`.** Pilih `setupSystem` dalam dropdown fungsi di atas editor, klik **Run**. Skrin kebenaran akan keluar:
    Review permissions > pilih akaun > "Google hasn't verified this app" > **Advanced** > **Go to ... (unsafe)** > **Allow**.
    Amaran itu biasa untuk skrip sendiri. Selepas siap, Sheet akan ada 4 tab: `rekod_tatatertib`, `admin_whitelist`, `audit_log`, `config`.
@@ -119,8 +135,12 @@ Skrin Import memaparkan semua nilai unik daripada fail lama dan membolehkan admi
 ## Ujian automatik
 
 ```bash
-node test/run.js      # 83 ujian logic server (Fasa 0 hingga 6)
-node test/e2e.js      # 26 langkah UI dalam Chromium (Playwright dipasang secara global)
+node test/run.js                 # 88 ujian logic server (Fasa 0 hingga 6) dan semakan dist/
+node test/e2e.js                 # 26 langkah UI dalam Chromium (Playwright dipasang secara global)
+SRC_DIR=dist node test/run.js    # suite yang sama terhadap fail gabungan dalam dist/
+SRC_DIR=dist node test/e2e.js
+node tools/bundle.js             # jana semula dist/ selepas mengubah src/
+node tools/bundle.js --check     # semak dist/ selaras dengan src/
 ```
 
 Pilihan untuk `e2e.js`: `CHARTJS_PATH` (salinan `chart.umd.js` untuk menggantikan CDN), `AXE_PATH` (`axe.min.js`, menjalankan semakan aksesibiliti WCAG 2.1 A/AA),

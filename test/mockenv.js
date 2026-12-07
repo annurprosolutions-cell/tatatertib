@@ -10,7 +10,8 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const SRC = path.join(__dirname, '..', 'src');
+// SRC_DIR=dist menjalankan suite yang sama terhadap fail gabungan dalam dist/.
+const SRC = process.env.SRC_DIR ? path.resolve(process.env.SRC_DIR) : path.join(__dirname, '..', 'src');
 const SS_TZ = 'Asia/Kuala_Lumpur';
 
 // ---------- tarikh dan zon masa ----------

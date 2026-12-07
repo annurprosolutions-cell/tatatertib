@@ -136,7 +136,7 @@
     setTimeout(function () { global.URL.revokeObjectURL(url); }, 5000);
   };
   App.csv = function (baris) {
-    return '﻿' + baris.map(function (b) {
+    return '\uFEFF' + baris.map(function (b) {
       return b.map(function (c) {
         var s = String(c === undefined || c === null ? '' : c);
         if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;

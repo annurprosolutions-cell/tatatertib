@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?= appName ?></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600&amp;display=swap" rel="stylesheet">
+  <?!= include_('Styles') ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <div class="brand">
+        <span><?= appName ?></span>
+        <? if (mod !== 'production') { ?><span class="lencana-uji" title="Sistem dalam mod ujian (tab config, kunci MOD)">UJIAN</span><? } ?>
+      </div>
+      <div class="user"><span id="nama"><?= nama ?></span><br><span class="emel"><?= emel ?></span></div>
+    </div>
+  </header>
+  <nav class="menu" aria-label="Menu utama">
+    <div class="wrap">
+      <a href="#/cari" data-nav="cari">Carian</a>
+      <a href="#/tambah" data-nav="tambah">Tambah rekod</a>
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#/audit" data-nav="audit">Audit log</a>
+      <? if (bolehImport) { ?><a href="#/import" data-nav="import">Import</a><? } ?>
+    </div>
+  </nav>
+  <main id="paparan" class="wrap" tabindex="-1"></main>
+  <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="sekat" hidden role="alertdialog" aria-modal="true" aria-labelledby="sekat-tajuk"></div>
+
+  <?!= include_('Js') ?>
+  <script>App.mula();</script>
+</body>
+</html>

@@ -163,10 +163,10 @@ test('hanya fungsi yang dijangka boleh dipanggil dari browser', () => {
   });
   assert.deepStrictEqual(awam.sort(), dibenarkan);
 });
-test('semua fungsi api_* bermula dengan apiRun_ (semakan whitelist)', () => {
-  const t = fs.readFileSync(path.join(SRC, 'Api.gs'), 'utf8');
-  const fungsi = t.match(/^function\s+\w+\([^)]*\)\s*\{\n[^\n]*/gm);
-  assert.ok(fungsi.length >= 11);
+const semuaGs = () => fs.readdirSync(SRC).filter((f) => f.endsWith('.gs')).map((f) => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
+test('semua fungsi api_* dan cariRekod bermula dengan apiRun_ (semakan whitelist)', () => {
+  const fungsi = semuaGs().match(/^function\s+(?:api_\w+|cariRekod)\([^)]*\)\s*\{\n[^\n]*/gm);
+  assert.strictEqual(fungsi.length, 11);
   fungsi.forEach((f) => assert.ok(/return apiRun_\(/.test(f), 'Tiada apiRun_: ' + f));
 });
 
@@ -957,8 +957,64 @@ test('paparan audit menunjukkan nama rekod (dicari semasa paparan, tidak disimpa
 test('tiada fungsi untuk edit atau padam log; tab audit_log dilindungi', () => {
   const e = siap();
   assert.strictEqual(e.sheet('audit_log').protections.length, 1);
-  const awam = fs.readFileSync(path.join(SRC, 'Api.gs'), 'utf8');
-  assert.ok(!/audit.*(padam|delete|clear|edit)/i.test(awam));
+  const nama = (semuaGs().match(/^function\s+(?:api_\w+|cariRekod)/gm) || []).map((x) => x.replace(/^function\s+/, ''));
+  assert.ok(nama.length >= 11);
+  nama.forEach((n) => assert.ok(!/(padam|delete|clear|edit|ubah)/i.test(n) || /simpan/i.test(n), 'fungsi awam mencurigakan: ' + n));
+  assert.ok(!nama.some((n) => /audit/i.test(n) && !/^api_auditLog$/.test(n)));
+});
+
+// =====================================================================
+seksyen('Pembungkusan: dist/ (7 fail untuk salin-tampal)');
+// =====================================================================
+const { bina, DIST } = require('../tools/bundle');
+test('dist/ selaras dengan src/ (jalankan: node tools/bundle.js jika gagal)', () => {
+  const hasil = bina();
+  Object.keys(hasil).forEach((n) => {
+    assert.ok(fs.existsSync(path.join(DIST, n)), 'tiada dist/' + n);
+    assert.strictEqual(fs.readFileSync(path.join(DIST, n), 'utf8'), hasil[n], 'dist/' + n + ' tidak selaras dengan src/');
+  });
+  assert.deepStrictEqual(fs.readdirSync(DIST).sort(), ['Code.gs', 'Denied.html', 'Index.html', 'Js.html', 'Message.html', 'Styles.html', 'appsscript.json']);
+});
+test('dist/: setiap include_ dan createTemplateFromFile merujuk fail yang wujud dalam dist/', () => {
+  const ada = new Set(fs.readdirSync(DIST));
+  const rujukan = [];
+  fs.readdirSync(DIST).forEach((f) => {
+    const t = fs.readFileSync(path.join(DIST, f), 'utf8');
+    (t.match(/include_\('(\w+)'\)/g) || []).forEach((x) => rujukan.push(x.replace(/include_\('(\w+)'\)/, '$1')));
+    (t.match(/createTemplateFromFile\('(\w+)'\)/g) || []).forEach((x) => rujukan.push(x.replace(/createTemplateFromFile\('(\w+)'\)/, '$1')));
+  });
+  const unik = Array.from(new Set(rujukan)).filter((x) => x !== 'nama');   // 'nama' ialah parameter include_()
+  assert.deepStrictEqual(unik.sort(), ['Denied', 'Index', 'Js', 'Message', 'Styles']);
+  unik.forEach((x) => assert.ok(ada.has(x + '.html'), 'tiada dist/' + x + '.html'));
+});
+test('dist/: Index.html hanya ada satu include Js; Js.html mendaftar semua paparan', () => {
+  const index = fs.readFileSync(path.join(DIST, 'Index.html'), 'utf8');
+  assert.strictEqual((index.match(/include_\('Js\w*'\)/g) || []).length, 1);
+  const js = fs.readFileSync(path.join(DIST, 'Js.html'), 'utf8');
+  ['cari', 'rekod', 'tambah', 'borang', 'dashboard', 'audit', 'import', 'opr'].forEach((v) => assert.ok(js.includes('App.views.' + v + ' ='), 'tiada paparan ' + v));
+  assert.strictEqual((js.match(/<script>/g) || []).length, 8);
+  assert.strictEqual((js.match(/<\/script>/g) || []).length, 8);
+});
+test('semua fail src/ dan dist/ ASCII sahaja (aksara tak nampak seperti BOM boleh rosak semasa salin-tampal; guna \\uXXXX)', () => {
+  const salah = [];
+  [path.join(__dirname, '..', 'src'), DIST].forEach((dir) => {
+    fs.readdirSync(dir).forEach((f) => {
+      const b = fs.readFileSync(path.join(dir, f));
+      for (let i = 0; i < b.length; i++) if (b[i] > 127) { salah.push(path.basename(dir) + '/' + f + ' bait ' + i); break; }
+    });
+  });
+  assert.deepStrictEqual(salah, []);
+});
+test('dist/Code.gs: tiada pengisytiharan top-level yang berganda dan semua fungsi src ada', () => {
+  const t = fs.readFileSync(path.join(DIST, 'Code.gs'), 'utf8');
+  const nama = (re) => (t.match(re) || []).map((x) => x.replace(/^(function|const|let)\s+/, ''));
+  const fungsi = nama(/^function\s+\w+/gm);
+  const pemalar = nama(/^(?:const|let)\s+\w+/gm);
+  assert.strictEqual(new Set(fungsi).size, fungsi.length, 'fungsi berganda');
+  assert.strictEqual(new Set(pemalar).size, pemalar.length, 'pemalar berganda');
+  const srcDir = path.join(__dirname, '..', 'src');
+  const asal = fs.readdirSync(srcDir).filter((f) => f.endsWith('.gs')).map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8')).join('\n');
+  assert.strictEqual(fungsi.length, (asal.match(/^function\s+\w+/gm) || []).length);
 });
 
 console.log('\n' + lulus + ' lulus, ' + gagal + ' gagal');
