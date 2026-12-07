@@ -21,42 +21,76 @@ disenaraikan di bahagian [Senarai semak persekitaran sebenar](#senarai-semak-per
 `Api.gs` ialah satu-satunya senarai fungsi yang boleh dipanggil dari browser. Setiap fungsi di situ bermula dengan semakan whitelist.
 Ujian automatik memastikan tiada fungsi lain boleh dipanggil dari browser.
 
-## Struktur
+## Struktur repo
 
 ```
-src/        fail Apps Script (.gs, .html, appsscript.json)
-test/       ujian automatik dan mock Apps Script
+src/                          SEMUA fail di sini masuk projek Apps Script (24 fail)
+test/                         ujian automatik. JANGAN masuk Apps Script
+package.json, README.md, .gitignore   JANGAN masuk Apps Script
 ```
 
-## Deploy
+## Mula dari awal (kira-kira 30 minit)
 
-Pilih satu cara untuk meletakkan fail dalam projek Apps Script.
+### Fail mana yang masuk Apps Script
 
-**Cara A: clasp (disyorkan, kira-kira 20 fail)**
+Semua 24 fail dalam `src/`, dan hanya itu.
 
-1. Dalam akaun Google klien: cipta folder `RuzTatatertib` dan satu Google Sheet di dalamnya.
-2. Sheet > Extensions > Apps Script. Dalam Project Settings, salin Script ID.
-3. Dalam folder repo ini:
-   ```bash
-   npm install -g @google/clasp
-   clasp login
-   echo '{"scriptId":"ISI_SCRIPT_ID","rootDir":"src"}' > .clasp.json
-   clasp push
-   ```
+| Jenis dalam editor Apps Script | Nama fail (tanpa sambungan) | Bil. |
+|-------------------------------|-----------------------------|------|
+| Script (`.gs`) | `Api` `Auth` `AuditView` `Code` `Config` `Dashboard` `Import` `Opr` `Records` `Setup` `Util` | 11 |
+| HTML | `Index` `Styles` `Denied` `Message` `JsCore` `JsCari` `JsProfil` `JsBorang` `JsDashboard` `JsAudit` `JsImport` `JsOpr` | 12 |
+| Manifest | `appsscript.json` | 1 |
 
-**Cara B: salin tampal.** Cipta fail dengan nama yang sama seperti dalam `src/` (`.gs` jadi Script, `.html` jadi HTML).
-Dalam Project Settings, tanda "Show appsscript.json manifest file in editor" dan salin kandungan `appsscript.json`.
+Nama mesti sama tepat dan huruf besar/kecil dikira (`Index`, bukan `index`), sebab kod memanggil fail HTML mengikut nama.
+Urutan fail tidak penting.
 
-Selepas fail masuk:
+### Langkah
 
-1. Pilih `setupSystem` dalam dropdown Run, klik Run, benarkan akses. Semak 4 tab: `rekod_tatatertib`, `admin_whitelist`, `audit_log`, `config`.
-2. Dalam `admin_whitelist`, isi emel dan nama admin lain pada baris kosong dan tanda kotak `aktif`.
-3. Run `setupOpr` (benarkan akses Drive dan Docs). Ia cipta folder `RuzTatatertib/OPR` dan template OPR lalai, dan menyimpan ID dalam tab `config`.
+1. **Akaun pemilik.** Guna akaun Google yang akan memiliki sistem. Untuk production, itu akaun klien (TRD seksyen 9). Jika mahu cuba dahulu dalam akaun sendiri, bolehkan,
+   tetapi untuk production mula semula dari langkah ini dalam akaun klien (jangan Make a copy, supaya data ujian tidak ikut).
+2. **Drive.** Cipta folder `RuzTatatertib`. Dalam folder itu, cipta satu Google Sheet baharu (nama bebas).
+3. **Buka Apps Script dari dalam Sheet itu:** Extensions > Apps Script. Mesti dari dalam Sheet, bukan dari script.google.com, kerana kod ini terikat kepada Sheet.
+4. **Manifest.** Dalam editor, Project Settings (ikon gear) > tanda **Show "appsscript.json" manifest file in editor**.
+5. **Masukkan fail.** Pilih satu cara:
+
+   **Cara A: clasp (lebih pantas, perlu Node.js).**
+   1. Hidupkan Apps Script API di https://script.google.com/home/usersettings.
+   2. Dalam Project Settings, salin Script ID. Dalam folder repo ini:
+      ```bash
+      npm install -g @google/clasp
+      clasp login
+      echo '{"scriptId":"ISI_SCRIPT_ID","rootDir":"src"}' > .clasp.json
+      clasp push
+      ```
+      Jika ditanya sama ada mahu menimpa manifest, jawab `y`.
+
+   **Cara B: salin tampal (tanpa pasang apa-apa, 24 fail).**
+   1. Dalam editor sudah ada fail `Code.gs` lalai yang mengandungi `myFunction`. Buka, padam semua isinya, tampal isi `src/Code.gs`.
+   2. Untuk setiap fail `.gs` lain: klik **+** di sebelah Files > **Script**, taip nama (contoh `Config`), tampal isi fail.
+   3. Untuk setiap fail `.html`: klik **+** > **HTML**, taip nama (contoh `Index`), padam kandungan lalai, tampal isi fail.
+   4. Buka `appsscript.json` dalam editor, padam semua isinya, tampal isi `src/appsscript.json`.
+   5. Tekan Ctrl+S.
+
+   Dalam GitHub, buka setiap fail dan klik **Copy raw file**.
+6. **Run `setupSystem`.** Pilih `setupSystem` dalam dropdown fungsi di atas editor, klik **Run**. Skrin kebenaran akan keluar:
+   Review permissions > pilih akaun > "Google hasn't verified this app" > **Advanced** > **Go to ... (unsafe)** > **Allow**.
+   Amaran itu biasa untuk skrip sendiri. Selepas siap, Sheet akan ada 4 tab: `rekod_tatatertib`, `admin_whitelist`, `audit_log`, `config`.
+   Execution log tidak patut ada baris yang bermula "AMARAN" (jika ada, baca mesejnya).
+7. **Admin.** Dalam tab `admin_whitelist`, baris 2 sudah ada emel pemilik. Isi admin lain pada baris seterusnya (emel, nama) dan **tanda kotak `aktif`**.
+8. **Run `setupOpr`** dan benarkan akses Drive dan Docs. Ia cipta folder `RuzTatatertib/OPR` dan dokumen "Template OPR - Sistem Tatatertib", dan menyimpan ID dalam tab `config`.
    Kongsi folder OPR dengan 4 admin sahaja. Jangan guna "anyone with the link".
-4. Deploy > New deployment > Web app. Execute as: **Me**. Who has access: **Anyone** (atau domain agensi jika Workspace).
-5. Dalam tab `config`, tukar `MOD` kepada `production` bila sedia. Selagi bukan `production`, tanda UJIAN dipaparkan di header.
+9. **Deploy web app.** Deploy > New deployment > ikon gear > **Web app**.
+   - Execute as: **Me**
+   - Who has access: **Anyone with Google account** (Workspace: **Anyone within [domain agensi]**).
+     **Jangan pilih "Anyone"** (tanpa login). Dengan pilihan itu sistem tidak dapat mengesan emel pelawat, jadi semua orang ditolak.
+   - Klik Deploy dan salin URL yang berakhir `/exec`. Itulah pautan untuk admin.
+10. **Uji.** Buka URL dengan akaun admin: skrin Carian dengan tanda UJIAN. Buka dengan akaun yang tiada dalam whitelist: "Tiada kebenaran".
+    **Uji dengan akaun admin kedua** (lihat semakan 1 di bawah). Kemudian ikut [senarai semak](#senarai-semak-persekitaran-sebenar).
+11. **Bila sedia untuk guna sebenar:** dalam tab `config`, tukar `MOD` kepada `production`. Import data lama di menu Import. Selepas migrasi, letak satu emel dalam `EMEL_IMPORT` untuk mengunci import.
 
-Selepas kemas kini kod: Deploy > Manage deployments > Edit > Version: New version. Jika skop baharu diminta, run sebarang fungsi dari editor dan benarkan.
+Selepas kemas kini kod: Deploy > Manage deployments > ikon pensel > Version: **New version** > Deploy. URL `/exec` kekal sama.
+Untuk cuba kod terkini tanpa deploy baharu, guna Deploy > Test deployments (URL `/dev`, hanya untuk editor).
+Jika skop baharu diminta, run sebarang fungsi dari editor dan benarkan.
 
 **Jika `setupSystem` versi Fasa 0 lama sudah pernah dijalankan:** run versi baharu. Versi lama menggunakan `insertCheckboxes()` yang
 menetapkan semua tanda `aktif` kepada FALSE. Versi baharu membaiki keadaan itu (seed semula admin pemilik, bersihkan FALSE berselerak) dan tidak lagi
