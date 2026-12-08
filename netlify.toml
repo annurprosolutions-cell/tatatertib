@@ -1,0 +1,18 @@
+# Frontend statik. Backend ialah Google Apps Script (lihat README).
+[build]
+  publish = "docs"
+  # tiada arahan build: docs/ dijana dan di-commit (node tools/build-web.js)
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000"
+
+[[headers]]
+  for = "/config.js"
+  [headers.values]
+    Cache-Control = "no-cache"

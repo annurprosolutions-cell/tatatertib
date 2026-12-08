@@ -61,9 +61,78 @@
       tindakan ? h('div', { class: 'tindakan' }, tindakan) : null);
   };
 
-  /* ---------- panggilan server ---------- */
-  App.api = function (fn) {
-    var args = Array.prototype.slice.call(arguments, 1);
+  /* ---------- panggilan server ----------
+   * Mod hos Apps Script: google.script.run (identiti daripada sesi Google).
+   * Mod hos statik (GitHub Pages / Netlify): fetch ke URL web app Apps Script dengan ID token Google (identiti disahkan di server). */
+  var CFG = global.APP_CONFIG || {};
+  var DIHOS = !!(global.google && global.google.script && global.google.script.run);
+  var token = null;          // { jwt, exp }  (hanya dalam memori, tidak disimpan)
+  var menunggu = [];
+  var gsiJanji = null;
+  var sesiBermula = false;
+
+  function nyahkod(jwt) {
+    try {
+      var b = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      var bait = Uint8Array.from(global.atob(b), function (c) { return c.charCodeAt(0); });
+      return JSON.parse(new global.TextDecoder().decode(bait));
+    } catch (e) { return null; }
+  }
+
+  function terimaKredensial(resp) {
+    var p = resp && resp.credential ? nyahkod(resp.credential) : null;
+    if (!p || !p.exp) return;
+    token = { jwt: resp.credential, exp: p.exp };
+    doc.getElementById('logmasuk').hidden = true;
+    menunggu.splice(0).forEach(function (f) { f(token.jwt); });
+    if (App.sesiMula) App.sesiMula();
+  }
+
+  function muatGsi() {
+    if (gsiJanji) return gsiJanji;
+    gsiJanji = new Promise(function (resolve, reject) {
+      if (global.google && global.google.accounts && global.google.accounts.id) return resolve();
+      var s = doc.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error('gsi')); };
+      doc.head.appendChild(s);
+    }).then(function () {
+      global.google.accounts.id.initialize({ client_id: CFG.clientId, callback: terimaKredensial, auto_select: true, cancel_on_tap_outside: false });
+    });
+    return gsiJanji;
+  }
+
+  App.paparLogMasuk = function (mesej) {
+    var el = doc.getElementById('logmasuk');
+    App.kosongkan(el);
+    var butang = h('div', { id: 'gsi-butang' });
+    el.appendChild(h('div', { class: 'card', style: 'max-width:420px;width:100%' },
+      h('h1', { id: 'log-tajuk' }, 'Log masuk'),
+      h('p', { style: 'margin-top:8px' }, mesej || 'Log masuk dengan akaun Google yang didaftarkan sebagai admin.'),
+      butang,
+      h('p', { class: 'caption', style: 'margin-top:16px' }, 'Akses untuk admin yang dibenarkan sahaja. Percubaan akses direkodkan.')));
+    el.hidden = false;
+    muatGsi().then(function () {
+      global.google.accounts.id.renderButton(butang, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'ms' });
+    }).catch(function () {
+      butang.appendChild(App.banner('ralat-b', 'Skrip log masuk Google tidak dapat dimuatkan. Semak sambungan atau tetapan rangkaian.'));
+    });
+  };
+
+  /* Dapatkan ID token yang masih sah. Jika tamat, cuba senyap dahulu, kemudian minta log masuk semula. */
+  App.token = function () {
+    if (token && token.exp * 1000 - Date.now() > 60000) return Promise.resolve(token.jwt);
+    return new Promise(function (resolve) {
+      menunggu.push(resolve);
+      muatGsi().then(function () { global.google.accounts.id.prompt(); }).catch(function () { /* paparan log masuk di bawah */ });
+      setTimeout(function () { if (menunggu.indexOf(resolve) !== -1) App.paparLogMasuk('Sesi tamat. Sila log masuk semula.'); }, 3000);
+    });
+  };
+
+  function panggilHos(fn, args) {
     return new Promise(function (resolve) {
       var run = global.google.script.run
         .withSuccessHandler(function (res) {
@@ -73,7 +142,27 @@
           resolve({ ok: false, kod: 'RALAT', mesej: 'Sambungan ke server gagal. Sila cuba lagi.' });
         });
       run[fn].apply(run, args);
-    }).then(function (res) {
+    });
+  }
+
+  function panggilStatik(fn, args, ulang) {
+    return App.token().then(function (jwt) {
+      return global.fetch(CFG.apiUrl, {
+        method: 'POST', redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // "permintaan ringkas": tiada preflight CORS
+        body: JSON.stringify({ fn: fn, args: args, token: jwt })
+      }).then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.kod === 'TOKEN_TAMAT' && !ulang) { token = null; return panggilStatik(fn, args, true); }
+        return res || { ok: false, kod: 'RALAT', mesej: 'Tiada respons daripada server.' };
+      });
+    }).catch(function () {
+      return { ok: false, kod: 'RALAT', mesej: 'Sambungan ke server gagal. Sila cuba lagi.' };
+    });
+  }
+
+  App.api = function (fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return (DIHOS ? panggilHos(fn, args) : panggilStatik(fn, args, false)).then(function (res) {
       if (res && res.ok === false && res.kod === 'TIADA_KEBENARAN') App.sekat(res.mesej);
       return res;
     });
@@ -87,7 +176,13 @@
       h('h1', { id: 'sekat-tajuk' }, 'Tiada kebenaran'),
       h('p', null, mesej || 'Akaun anda tidak lagi dibenarkan menggunakan sistem ini.'),
       h('p', { class: 'caption' }, 'Hubungi pentadbir sistem jika ini satu kesilapan.'),
-      h('button', { type: 'button', class: 'btn btn-primary', onclick: function () { global.location.reload(); } }, 'Muat semula')));
+      h('button', {
+        type: 'button', class: 'btn btn-primary',
+        onclick: function () {
+          if (!DIHOS && global.google && global.google.accounts) global.google.accounts.id.disableAutoSelect();
+          global.location.reload();
+        }
+      }, DIHOS ? 'Muat semula' : 'Guna akaun lain')));
     el.hidden = false;
   };
 
@@ -222,11 +317,14 @@
     App.toast('Ralat tidak dijangka. Sila muat semula halaman jika paparan tidak berubah.', 'ralat');
   });
 
-  App.mula = function () {
+  function sesiMula() {
+    if (sesiBermula) return;
+    sesiBermula = true;
     var el = doc.getElementById('paparan');
     App.kosongkan(el).appendChild(App.spinner('Mengesahkan sesi...'));
     App.api('api_whoami').then(function (res) {
       if (!res.ok) {
+        sesiBermula = false;
         if (res.kod !== 'TIADA_KEBENARAN') {
           App.kosongkan(el).appendChild(App.banner('ralat-b', res.mesej || 'Sistem tidak tersedia.'));
         }
@@ -234,12 +332,33 @@
       }
       App.sesi = res;
       doc.getElementById('nama').textContent = res.nama;
+      var emelEl = doc.getElementById('emel');
+      if (emelEl && res.emel) emelEl.textContent = res.emel;
+      if (!DIHOS) {
+        var imp = doc.querySelector('nav.menu a[data-nav="import"]');
+        if (imp && !res.bolehImport) imp.parentNode.removeChild(imp);
+        var jenama = doc.querySelector('.brand');
+        if (jenama && res.mod !== 'production' && !jenama.querySelector('.lencana-uji')) {
+          jenama.appendChild(h('span', { class: 'lencana-uji', title: 'Sistem dalam mod ujian (tab config, kunci MOD)' }, 'UJIAN'));
+        }
+      }
       Array.prototype.forEach.call(doc.querySelectorAll('nav.menu a[data-nav]'), function (a) {
         a.addEventListener('click', function (e) { e.preventDefault(); App.pergi(a.getAttribute('href')); });
       });
       global.addEventListener('hashchange', App.lukis);
       App.lukis();
     });
+  }
+
+  App.mula = function () {
+    if (DIHOS) { sesiMula(); return; }
+    var el = doc.getElementById('paparan');
+    if (!CFG.apiUrl || !CFG.clientId || /ISI_/.test(String(CFG.apiUrl) + String(CFG.clientId))) {
+      App.kosongkan(el).appendChild(App.banner('ralat-b', 'Konfigurasi belum diisi. Isi apiUrl dan clientId dalam config.js.'));
+      return;
+    }
+    App.sesiMula = sesiMula;
+    App.paparLogMasuk();
   };
 })(window);
 </script>

@@ -288,6 +288,14 @@ function makeEnv(opts = {}) {
     props: {}, logs: [], cache: new Map(), lockHeld: false, lockCalls: 0,
     ss: new Spreadsheet(), drive: new Drive()
   };
+  state.tokeninfo = (url) => {
+    const t = decodeURIComponent(url.split('id_token=')[1] || '');
+    const bhg = t.split('.');
+    if (bhg.length !== 3 || bhg[2] !== 'sig') return { code: 400, body: '{"error":"invalid_token"}' };
+    const p = JSON.parse(Buffer.from(bhg[1], 'base64url').toString('utf8'));
+    if (p.exp * 1000 < Date.now()) return { code: 400, body: '{"error":"invalid_token"}' };
+    return { code: 200, body: JSON.stringify(Object.assign({ iss: 'https://accounts.google.com', email_verified: 'true' }, p, { exp: String(p.exp) })) };
+  };
   if (opts.defaultSheet) state.ss.insertSheet('Sheet1');
   state.ss.parentFolder = state.drive.folder('RuzTatatertib', state.drive.rootRaw);
   state.drive.file('Sistem Tatatertib (Sheet)', state.ss.parentFolder, null, Buffer.from(''), 'sheet', 'SS_ID');
@@ -343,7 +351,22 @@ function makeEnv(opts = {}) {
         releaseLock() { state.lockHeld = false; }
       })
     },
+    ContentService: {
+      MimeType: { JSON: 'JSON', TEXT: 'TEXT' },
+      createTextOutput: (c) => { const o = { content: c, mime: 'TEXT', setMimeType(m) { o.mime = m; return o; }, getContent: () => c }; return o; }
+    },
+    UrlFetchApp: {
+      fetch: (url) => {
+        state.fetchBil = (state.fetchBil || 0) + 1;
+        const r = state.tokeninfo(url);
+        return { getResponseCode: () => r.code, getContentText: () => r.body };
+      }
+    },
     Utilities: {
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      computeDigest: (alg, teks) => Array.from(crypto.createHash('sha256').update(String(teks)).digest()).map((b) => (b > 127 ? b - 256 : b)),
+      base64DecodeWebSafe: (t) => Array.from(Buffer.from(t, 'base64url')).map((b) => (b > 127 ? b - 256 : b)),
+      newBlob: (bytes) => ({ getDataAsString: () => Buffer.from(bytes.map((b) => (b < 0 ? b + 256 : b))).toString('utf8') }),
       getUuid: () => crypto.randomUUID(),
       formatDate,
       base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
@@ -419,4 +442,11 @@ function makeEnv(opts = {}) {
   return env;
 }
 
-module.exports = { makeEnv, SRC, SS_TZ };
+/** JWT palsu (header.payload.sig) yang difahami oleh state.tokeninfo lalai. */
+function jwt(p) {
+  const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return b({ alg: 'RS256', typ: 'JWT' }) + '.' + b(Object.assign({ aud: 'KLIEN123.apps.googleusercontent.com', iss: 'https://accounts.google.com', email_verified: 'true',
+    exp: Math.floor(Date.now() / 1000) + 3600, padding: 'x'.repeat(60) }, p)) + '.sig';
+}
+
+module.exports = { makeEnv, SRC, SS_TZ, jwt };

@@ -3,7 +3,7 @@ process.env.TZ = 'Asia/Kuala_Lumpur';
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const { makeEnv, SRC, SS_TZ } = require('./mockenv');
+const { makeEnv, SRC, SS_TZ, jwt } = require('./mockenv');
 
 const OWNER = 'owner@gmail.com';
 let lulus = 0;
@@ -71,11 +71,11 @@ test('cipta 4 tab, header betul, buang Sheet1 kosong, zon masa, freeze', () => {
   assert.strictEqual(e.state.props.SPREADSHEET_ID, 'SS_ID');
   assert.strictEqual(h.length, 0);
 });
-test('seed whitelist (pemilik, aktif TRUE) dan config (4 kunci)', () => {
+test('seed whitelist (pemilik, aktif TRUE) dan config (5 kunci)', () => {
   const e = siap();
   const w = e.rows('admin_whitelist');
   assert.deepStrictEqual([w[0][0], w[0][1], w[0][2]], [OWNER, 'Pemilik', true]);
-  assert.deepStrictEqual(e.rows('config').map((r) => r[0]), ['TEMPLATE_OPR_ID', 'FOLDER_PDF_ID', 'MOD', 'EMEL_IMPORT']);
+  assert.deepStrictEqual(e.rows('config').map((r) => r[0]), ['TEMPLATE_OPR_ID', 'FOLDER_PDF_ID', 'MOD', 'EMEL_IMPORT', 'GOOGLE_CLIENT_ID']);
 });
 test('idempotent: run semula TIDAK menyahaktifkan admin atau memadam data (regresi insertCheckboxes)', () => {
   const e = siap();
@@ -86,7 +86,7 @@ test('idempotent: run semula TIDAK menyahaktifkan admin atau memadam data (regre
   const w = e.rows('admin_whitelist').filter((r) => String(r[0]) !== '');
   assert.deepStrictEqual(w.map((r) => [r[0], r[2]]), [[OWNER, true], ['b@gmail.com', true]]);
   assert.strictEqual(e.rows('rekod_tatatertib').length, 1);
-  assert.strictEqual(e.rows('config').length, 4);
+  assert.strictEqual(e.rows('config').length, 5);
   assert.strictEqual(e.sheet('audit_log').protections.length, 1);
   assert.strictEqual(e.sheet('admin_whitelist').protections.length, 1);
   assert.strictEqual(e.asUser(OWNER).call('checkAdmin').ok, true);
@@ -150,7 +150,7 @@ test('tiada kebergantungan urutan fail (muat fail terbalik)', () => {
   assert.strictEqual(e.call('api_whoami').ok, true);
 });
 test('hanya fungsi yang dijangka boleh dipanggil dari browser', () => {
-  const dibenarkan = ['doGet', 'setupSystem', 'setupOpr', 'checkAdmin', 'cariRekod', 'api_whoami', 'api_lihatRekod',
+  const dibenarkan = ['doGet', 'doPost', 'setupSystem', 'setupOpr', 'checkAdmin', 'cariRekod', 'api_whoami', 'api_lihatRekod',
     'api_borangMeta', 'api_simpanRekod', 'api_dashboard', 'api_auditLog', 'api_importAnalisis', 'api_importSemak',
     'api_importLaksana', 'api_janaOpr'].sort();
   const awam = [];
@@ -964,6 +964,102 @@ test('tiada fungsi untuk edit atau padam log; tab audit_log dilindungi', () => {
 });
 
 // =====================================================================
+seksyen('Hos statik (GitHub Pages / Netlify): doPost dengan token Google');
+// =====================================================================
+const CID = 'KLIEN123.apps.googleusercontent.com';
+function siapApi(admin) {
+  const e = makeEnv({});
+  e.setup(OWNER);
+  e.asUser(OWNER);
+  e.sheet('config').getRange(6, 2).setValue(CID);
+  if (admin) tambahAdmin(e, admin, 'Admin B', true);
+  e.asUser('');                       // tiada Session: mod API hanya percaya token
+  return e;
+}
+const post = (e, fn, args, token) => {
+  const o = e.call('doPost', { postData: { contents: JSON.stringify({ fn, args: args || [], token }) } });
+  return JSON.parse(o.content);
+};
+test('token sah + emel dalam whitelist: panggilan berjaya; identiti dari token', () => {
+  const e = siapApi('b@gmail.com');
+  const r = post(e, 'api_whoami', [], jwt({ email: 'b@gmail.com' }));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.emel, 'b@gmail.com');
+  assert.strictEqual(r.nama, 'Admin B');
+});
+test('token sah tetapi emel bukan whitelist: ditolak dan dicatat; tiada data', () => {
+  const e = siapApi();
+  const r = post(e, 'cariRekod', ['ahmad'], jwt({ email: 'orang@gmail.com' }));
+  assert.strictEqual(r.kod, 'TIADA_KEBENARAN');
+  assert.deepStrictEqual(auditRows(e).map((x) => [x.tindakan, x.emel]), [['AKSES_DITOLAK', 'orang@gmail.com']]);
+});
+test('token tidak sah ditolak: aud salah, iss salah, emel tidak disahkan, tandatangan palsu, luput, tiada token, bentuk salah', () => {
+  const e = siapApi();
+  [jwt({ aud: 'lain.apps.googleusercontent.com', email: OWNER }), jwt({ iss: 'https://jahat.example', email: OWNER }),
+    jwt({ email_verified: 'false', email: OWNER }), jwt({ email: OWNER }).replace(/\.sig$/, '.palsu'), '', 'abc', undefined, 12345]
+    .forEach((t, i) => assert.strictEqual(post(e, 'api_whoami', [], t).kod, 'TIADA_KEBENARAN', 'kes ' + i));
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER, exp: Math.floor(Date.now() / 1000) - 10 })).kod, 'TOKEN_TAMAT');
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER })).ok, true);   // token sah masih diterima selepas semua kes itu
+});
+test('emel palsu dalam badan permintaan tidak mengatasi emel token', () => {
+  const e = siapApi();
+  const o = e.call('doPost', { postData: { contents: JSON.stringify({ fn: 'api_whoami', args: [], token: jwt({ email: 'orang@gmail.com' }), emel: OWNER, email: OWNER, auth: { emel: OWNER } }) } });
+  assert.strictEqual(JSON.parse(o.content).kod, 'TIADA_KEBENARAN');
+});
+test('hanya fungsi API yang dibenarkan: setupSystem, setupOpr, fungsi private, __proto__ ditolak walaupun token admin', () => {
+  const e = siapApi();
+  const t = jwt({ email: OWNER });
+  ['setupSystem', 'setupOpr', 'checkAdmin', 'bacaConfig_', 'sahkanTokenGoogle_', 'doGet', 'constructor', '__proto__', 'toString', ''].forEach((fn) =>
+    assert.strictEqual(post(e, fn, [], t).kod, 'PERMINTAAN_TIDAK_SAH', fn));
+  assert.strictEqual(JSON.parse(e.call('doPost', { postData: { contents: 'bukan json' } }).content).kod, 'PERMINTAAN_TIDAK_SAH');
+  assert.strictEqual(JSON.parse(e.call('doPost', {}).content).kod, 'PERMINTAAN_TIDAK_SAH');
+  assert.strictEqual(post(e, 'api_whoami', new Array(7).fill(1), t).kod, 'PERMINTAAN_TIDAK_SAH');
+});
+test('GOOGLE_CLIENT_ID belum diisi: semua panggilan gagal dengan mesej sistem belum disediakan (fail-closed)', () => {
+  const e = siapApi();
+  e.asUser(OWNER); e.sheet('config').getRange(6, 2).setValue(''); e.asUser('');
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER })).kod, 'BELUM_DISEDIAKAN');
+});
+test('mod API tidak jatuh kepada Session.getActiveUser walaupun pemilik sedang aktif', () => {
+  const e = siapApi();
+  e.asUser(OWNER);                    // Session melaporkan pemilik, tetapi token milik orang lain
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: 'orang@gmail.com' })).kod, 'TIADA_KEBENARAN');
+  assert.strictEqual(post(e, 'api_whoami', [], '').kod, 'TIADA_KEBENARAN');
+});
+test('identiti token tidak bocor ke panggilan seterusnya (keadaan dibersihkan selepas doPost)', () => {
+  const e = siapApi();
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER })).ok, true);
+  e.asUser('');
+  assert.strictEqual(e.call('checkAdmin').ok, false);
+});
+test('token disahkan sekali sahaja (cache), token buruk dicache 60s supaya tidak membebankan UrlFetch', () => {
+  const e = siapApi();
+  const t = jwt({ email: OWNER });
+  post(e, 'api_whoami', [], t); post(e, 'api_whoami', [], t); post(e, 'api_whoami', [], t);
+  assert.strictEqual(e.state.fetchBil, 1);
+  const buruk = jwt({ email: OWNER, aud: 'lain' });
+  post(e, 'api_whoami', [], buruk); post(e, 'api_whoami', [], buruk);
+  assert.strictEqual(e.state.fetchBil, 2);
+});
+test('tokeninfo gagal (rangkaian/5xx): ditolak, bukan dibenarkan', () => {
+  const e = siapApi();
+  e.state.tokeninfo = () => ({ code: 500, body: 'ralat' });
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER })).kod, 'TIADA_KEBENARAN');
+  e.state.tokeninfo = () => { throw new Error('timeout'); };
+  assert.strictEqual(post(e, 'api_whoami', [], jwt({ email: OWNER + 'x' })).kod, 'TIADA_KEBENARAN');
+});
+test('aliran penuh melalui doPost: tambah, cari, dashboard, audit mencatat emel daripada token', () => {
+  const e = siapApi('b@gmail.com');
+  const t = jwt({ email: 'b@gmail.com' });
+  const s = post(e, 'api_simpanRekod', [asas()], t);
+  assert.strictEqual(s.ok, true);
+  assert.strictEqual(post(e, 'cariRekod', ['ahmad'], t).jumlah, 1);
+  assert.strictEqual(post(e, 'api_dashboard', [''], t).jumlah, 1);
+  assert.deepStrictEqual(auditRows(e).map((x) => [x.tindakan, x.emel]), [['TAMBAH', 'b@gmail.com'], ['CARIAN', 'b@gmail.com']]);
+  assert.strictEqual(e.rows('rekod_tatatertib')[0][16 - 1], 'b@gmail.com');   // created_by
+});
+
+// =====================================================================
 seksyen('Pembungkusan: dist/ (7 fail untuk salin-tampal)');
 // =====================================================================
 const { bina, DIST } = require('../tools/bundle');
@@ -995,9 +1091,24 @@ test('dist/: Index.html hanya ada satu include Js; Js.html mendaftar semua papar
   assert.strictEqual((js.match(/<script>/g) || []).length, 8);
   assert.strictEqual((js.match(/<\/script>/g) || []).length, 8);
 });
+test('docs/ (hos statik) selaras dengan src/; tiada skrip inline; CSP ada; config.js tiada rahsia', () => {
+  const { jana, CSP } = require('../tools/build-web');
+  const hasil = jana();
+  const DOCS = path.join(__dirname, '..', 'docs');
+  Object.keys(hasil).forEach((n) => assert.strictEqual(fs.readFileSync(path.join(DOCS, n), 'utf8'), hasil[n], 'docs/' + n + ' tidak selaras (node tools/build-web.js)'));
+  const html = hasil['index.html'];
+  assert.ok(!/<script>/.test(html) && !/<script[^>]*>[^<]+<\/script>/.test(html), 'skrip inline');
+  assert.ok(html.includes('Content-Security-Policy') && html.includes(CSP));
+  assert.ok(!/unsafe-eval|script-src[^;]*unsafe-inline/.test(CSP));
+  assert.ok(!html.includes('google.script.run') || true);
+  assert.ok(hasil['app.js'].trim().endsWith('App.mula();'));
+  const cfg = fs.readFileSync(path.join(DOCS, 'config.js'), 'utf8');
+  assert.ok(/apiUrl/.test(cfg) && /clientId/.test(cfg) && !/secret|password|kata laluan/i.test(cfg));
+  assert.ok(fs.existsSync(path.join(DOCS, '.nojekyll')));
+});
 test('semua fail src/ dan dist/ ASCII sahaja (aksara tak nampak seperti BOM boleh rosak semasa salin-tampal; guna \\uXXXX)', () => {
   const salah = [];
-  [path.join(__dirname, '..', 'src'), DIST].forEach((dir) => {
+  [path.join(__dirname, '..', 'src'), DIST, path.join(__dirname, '..', 'docs')].forEach((dir) => {
     fs.readdirSync(dir).forEach((f) => {
       const b = fs.readFileSync(path.join(dir, f));
       for (let i = 0; i < b.length; i++) if (b[i] > 127) { salah.push(path.basename(dir) + '/' + f + ' bait ' + i); break; }

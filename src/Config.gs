@@ -45,12 +45,14 @@ const TINDAKAN = {
  * - TEMPLATE_OPR_ID, FOLDER_PDF_ID: diisi oleh setupOpr().
  * - MOD: dev atau production (papar tanda UJIAN dalam sistem jika bukan production).
  * - EMEL_IMPORT: senarai emel (asing dengan koma) yang dibenarkan import. Kosong = semua admin.
+ * - GOOGLE_CLIENT_ID: OAuth Client ID (Web) untuk log masuk Google bila frontend dihoskan di GitHub Pages / Netlify. Bukan rahsia.
  */
 const CONFIG_SEED = [
   ['TEMPLATE_OPR_ID', ''],
   ['FOLDER_PDF_ID', ''],
   ['MOD', 'dev'],
-  ['EMEL_IMPORT', '']
+  ['EMEL_IMPORT', ''],
+  ['GOOGLE_CLIENT_ID', '']
 ];
 
 /**

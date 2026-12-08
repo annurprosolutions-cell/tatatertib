@@ -15,7 +15,7 @@
         <span><?= appName ?></span>
         <? if (mod !== 'production') { ?><span class="lencana-uji" title="Sistem dalam mod ujian (tab config, kunci MOD)">UJIAN</span><? } ?>
       </div>
-      <div class="user"><span id="nama"><?= nama ?></span><br><span class="emel"><?= emel ?></span></div>
+      <div class="user"><span id="nama"><?= nama ?></span><br><span class="emel" id="emel"><?= emel ?></span></div>
     </div>
   </header>
   <nav class="menu" aria-label="Menu utama">
@@ -29,6 +29,7 @@
   </nav>
   <main id="paparan" class="wrap" tabindex="-1"></main>
   <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="logmasuk" hidden role="dialog" aria-modal="true" aria-labelledby="log-tajuk"></div>
   <div id="sekat" hidden role="alertdialog" aria-modal="true" aria-labelledby="sekat-tajuk"></div>
 
   <?!= include_('Js') ?>

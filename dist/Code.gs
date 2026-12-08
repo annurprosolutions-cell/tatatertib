@@ -52,12 +52,14 @@ const TINDAKAN = {
  * - TEMPLATE_OPR_ID, FOLDER_PDF_ID: diisi oleh setupOpr().
  * - MOD: dev atau production (papar tanda UJIAN dalam sistem jika bukan production).
  * - EMEL_IMPORT: senarai emel (asing dengan koma) yang dibenarkan import. Kosong = semua admin.
+ * - GOOGLE_CLIENT_ID: OAuth Client ID (Web) untuk log masuk Google bila frontend dihoskan di GitHub Pages / Netlify. Bukan rahsia.
  */
 const CONFIG_SEED = [
   ['TEMPLATE_OPR_ID', ''],
   ['FOLDER_PDF_ID', ''],
   ['MOD', 'dev'],
-  ['EMEL_IMPORT', '']
+  ['EMEL_IMPORT', ''],
+  ['GOOGLE_CLIENT_ID', '']
 ];
 
 /**
@@ -295,8 +297,13 @@ function getSheet_(nama) {
   return sheet;
 }
 
+// Mod API (doPost): identiti HANYA daripada token Google yang telah disahkan, tidak pernah daripada Session.
+let _modeApi = false;
+let _emelToken = '';
+
 /** Emel pengguna yang sedang melawat. JANGAN guna getEffectiveUser (itu pemilik skrip). */
 function getVisitorEmail_() {
+  if (_modeApi) return _emelToken;
   try {
     return String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   } catch (err) {
@@ -306,6 +313,64 @@ function getVisitorEmail_() {
 
 function isTrue_(v) {
   return v === true || String(v).trim().toUpperCase() === 'TRUE';
+}
+
+// ---------- pengesahan token Google (hos statik: GitHub Pages / Netlify) ----------
+
+function hexSha256_(teks) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, teks)
+    .map(function (b) { return ((b < 0 ? b + 256 : b)).toString(16).padStart(2, '0'); }).join('');
+}
+
+/** Baca tarikh luput (saat) daripada payload JWT tanpa mempercayainya. Hanya untuk mesej TOKEN_TAMAT. */
+function expJwt_(token) {
+  try {
+    const payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(token.split('.')[1])).getDataAsString());
+    return Number(payload.exp) || 0;
+  } catch (err) {
+    return 0;
+  }
+}
+
+/**
+ * Sahkan ID token Google melalui tokeninfo. Semak aud (= GOOGLE_CLIENT_ID dalam config), iss, emel disahkan dan luput.
+ * Hasil: { ok, emel } atau { ok:false, kod: TOKEN_TAMAT | TIADA_KEBENARAN | BELUM_DISEDIAKAN }. Fail-closed.
+ */
+function sahkanTokenGoogle_(token) {
+  const clientId = getConfigValue_('GOOGLE_CLIENT_ID');
+  if (!clientId) return { ok: false, kod: 'BELUM_DISEDIAKAN' };
+  if (typeof token !== 'string' || token.length < 100 || token.length > 4096 || token.split('.').length !== 3) {
+    return { ok: false, kod: 'TIADA_KEBENARAN' };
+  }
+  const sekarang = Math.floor(Date.now() / 1000);
+  const exp0 = expJwt_(token);
+  if (exp0 && exp0 <= sekarang) return { ok: false, kod: 'TOKEN_TAMAT' };
+
+  const cache = CacheService.getScriptCache();
+  const kunci = 'tok:' + hexSha256_(token);
+  try {
+    const ada = cache.get(kunci);
+    if (ada) {
+      const c = JSON.parse(ada);
+      if (!c.ok) return { ok: false, kod: 'TIADA_KEBENARAN' };
+      if (c.exp > sekarang) return { ok: true, emel: c.emel };
+    }
+  } catch (err) { /* cache gagal: sahkan semula */ }
+
+  let d = null;
+  try {
+    const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) d = JSON.parse(r.getContentText());
+  } catch (err) {
+    Logger.log('tokeninfo gagal: ' + err.message);
+  }
+  const sah = !!d && d.aud === clientId && (d.iss === 'accounts.google.com' || d.iss === 'https://accounts.google.com') &&
+    String(d.email_verified) === 'true' && !!d.email && Number(d.exp) > sekarang;
+  try {
+    if (sah) cache.put(kunci, JSON.stringify({ ok: true, emel: String(d.email).toLowerCase(), exp: Number(d.exp) }), Math.max(Math.min(Number(d.exp) - sekarang, 3000), 1));
+    else cache.put(kunci, JSON.stringify({ ok: false }), 60);
+  } catch (err) { /* abaikan */ }
+  return sah ? { ok: true, emel: String(d.email).toLowerCase() } : { ok: false, kod: 'TIADA_KEBENARAN' };
 }
 
 /** Hasil: { ok, emel, nama, sebab }. sebab: TIADA_EMEL | TIADA_DALAM_WHITELIST | TIDAK_AKTIF */
@@ -488,6 +553,50 @@ function doGet() {
     Logger.log('doGet ralat: ' + err.message);
     return renderMessage_('Sistem tidak tersedia', RESPONSE_ERROR.BELUM_DISEDIAKAN);
   }
+}
+
+/**
+ * API untuk frontend statik (GitHub Pages / Netlify). Permintaan: POST teks JSON { fn, args, token }.
+ * Identiti datang daripada ID token Google yang disahkan di sini, bukan daripada apa-apa yang dihantar klien.
+ * Hanya fungsi dalam jadual di bawah boleh dipanggil. Setiap fungsi tetap menyemak whitelist melalui apiRun_.
+ */
+function doPost(e) {
+  _modeApi = true;
+  _emelToken = '';
+  try {
+    let req;
+    try {
+      req = JSON.parse(e && e.postData && e.postData.contents ? e.postData.contents : '');
+    } catch (err) {
+      return keluarJson_(gagal_('PERMINTAAN_TIDAK_SAH', 'Permintaan tidak sah'));
+    }
+    const jadual = {
+      api_whoami: api_whoami, cariRekod: cariRekod, api_lihatRekod: api_lihatRekod, api_borangMeta: api_borangMeta,
+      api_simpanRekod: api_simpanRekod, api_dashboard: api_dashboard, api_auditLog: api_auditLog,
+      api_importAnalisis: api_importAnalisis, api_importSemak: api_importSemak, api_importLaksana: api_importLaksana, api_janaOpr: api_janaOpr
+    };
+    if (!req || typeof req.fn !== 'string' || !Object.prototype.hasOwnProperty.call(jadual, req.fn) ||
+        !Array.isArray(req.args || []) || (req.args || []).length > 6) {
+      return keluarJson_(gagal_('PERMINTAAN_TIDAK_SAH', 'Permintaan tidak sah'));
+    }
+    const t = sahkanTokenGoogle_(req.token);
+    if (!t.ok) {
+      if (t.kod === 'TOKEN_TAMAT') return keluarJson_(gagal_('TOKEN_TAMAT', 'Sesi log masuk tamat'));
+      if (t.kod === 'BELUM_DISEDIAKAN') return keluarJson_(gagal_('BELUM_DISEDIAKAN', RESPONSE_ERROR.BELUM_DISEDIAKAN));
+      return keluarJson_(gagal_('TIADA_KEBENARAN', RESPONSE_ERROR.TIADA_KEBENARAN));
+    }
+    _emelToken = t.emel;
+    return keluarJson_(jadual[req.fn].apply(null, req.args || []));
+  } catch (err) {
+    return keluarJson_(ralatKeHasil_(err));
+  } finally {
+    _modeApi = false;
+    _emelToken = '';
+  }
+}
+
+function keluarJson_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** S-01 paparan akses ditolak. Tidak dedahkan isi whitelist. */
