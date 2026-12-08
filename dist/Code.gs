@@ -1,7 +1,5 @@
 /**
- * FAIL JANAAN. Jangan edit di sini. Sumber: folder src/ (11 fail .gs).
- * Jana semula dengan: node tools/bundle.js
- * Urutan: Config dahulu, kemudian ikut abjad: Config.gs, Api.gs, AuditView.gs, Auth.gs, Code.gs, Dashboard.gs, Import.gs, Opr.gs, Records.gs, Setup.gs, Util.gs
+ * Sistem Tatatertib. Tampal keseluruhan fail ini ke dalam Code.gs dalam editor Apps Script.
  */
 
 // ==================== Config.gs ====================
@@ -9,8 +7,6 @@
  * Config.gs - pemalar dan skema (rujuk BSD seksyen 3 dan 6).
  * Tiada ID Sheet atau folder di sini. ID disimpan dalam Script Properties dan tab config.
  *
- * PERATURAN FAIL: fail .gs lain dimuatkan ikut urutan fail, jadi kod di luar fungsi
- * (top-level) tidak boleh merujuk pemalar daripada fail lain. Rujuk hanya di dalam fungsi.
  */
 
 const APP_NAME = 'Sistem Tatatertib';
